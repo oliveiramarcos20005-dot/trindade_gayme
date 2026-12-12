@@ -1,122 +1,143 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useCallback, useRef, useState } from 'react'
+import EndScreen from './components/EndScreen'
+import GameCanvas from './components/GameCanvas'
+import HUD from './components/HUD'
+import MenuScreen from './components/MenuScreen'
+import PauseScreen from './components/PauseScreen'
+import { PORTRAIT, WAVES } from './game/config'
+import { loadHighScore, saveHighScore } from './game/score'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-        
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+const INITIAL_HUD = {
+  hp: 100,
+  maxHp: 100,
+  score: 0,
+  wave: 1,
+  waveTotal: WAVES.length,
+  waveTitle: '',
+  weaponLevel: 1,
+  weaponName: 'PULSO SIMPLES',
+  boss: null,
+  banner: null,
+  toast: null,
 }
 
-export default App
+export default function App() {
+  const [screen, setScreen] = useState('menu')
+  const [runId, setRunId] = useState(0)
+  const [hud, setHud] = useState(INITIAL_HUD)
+  const [best, setBest] = useState(() => loadHighScore())
+  const [endResult, setEndResult] = useState(null)
+  const gameRef = useRef(null)
+
+  const startGame = useCallback(() => {
+    setEndResult(null)
+    setHud(INITIAL_HUD)
+    setRunId((current) => current + 1)
+    setScreen('playing')
+  }, [])
+
+  const handleReady = useCallback((game) => {
+    gameRef.current = game
+  }, [])
+
+  const handleHud = useCallback((nextHud) => {
+    setHud(nextHud)
+  }, [])
+
+  const handlePauseChange = useCallback((paused) => {
+    setScreen((current) => {
+      if (current !== 'playing' && current !== 'paused') return current
+      return paused ? 'paused' : 'playing'
+    })
+  }, [])
+
+  const handleEnd = useCallback(
+    (result) => {
+      const newRecord = result.score > best
+      if (newRecord) {
+        saveHighScore(result.score)
+        setBest(result.score)
+      }
+      setEndResult({ ...result, newRecord })
+      setScreen(result.result === 'victory' ? 'victory' : 'gameover')
+    },
+    [best],
+  )
+
+  const goToMenu = useCallback(() => {
+    setScreen('menu')
+    setHud(INITIAL_HUD)
+    setEndResult(null)
+  }, [])
+
+  const closeOverlays = screen === 'menu'
+
+  return (
+    <div className="app">
+      <div className="app__backdrop" aria-hidden="true" />
+      <main className={`game-shell${PORTRAIT ? ' game-shell--portrait' : ''}`}>
+        <div className="game-frame">
+          <div className={`game-stage${PORTRAIT ? ' game-stage--portrait' : ''}`}>
+            {closeOverlays ? (
+              <MenuScreen best={best} onStart={startGame} />
+            ) : (
+              <>
+                <GameCanvas
+                  key={runId}
+                  onReady={handleReady}
+                  onHud={handleHud}
+                  onPauseChange={handlePauseChange}
+                  onEnd={handleEnd}
+                />
+
+                {(screen === 'playing' || screen === 'paused') && (
+                  <HUD hud={hud} best={best} onPause={() => gameRef.current?.pause()} />
+                )}
+
+                {screen === 'paused' && (
+                  <PauseScreen
+                    onResume={() => gameRef.current?.resume()}
+                    onRestart={startGame}
+                    onMenu={goToMenu}
+                  />
+                )}
+
+                {(screen === 'gameover' || screen === 'victory') && endResult && (
+                  <EndScreen
+                    victory={screen === 'victory'}
+                    score={endResult.score}
+                    wave={endResult.wave}
+                    waveTotal={WAVES.length}
+                    best={best}
+                    newRecord={endResult.newRecord}
+                    onRestart={startGame}
+                    onMenu={goToMenu}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        <footer className="app__footer">
+          <div className="app__footer-keys">
+            <span>
+              <kbd>W</kbd>
+              <kbd>A</kbd>
+              <kbd>S</kbd>
+              <kbd>D</kbd> mover
+            </span>
+            <span>
+              <kbd>ESPAÇO</kbd> atirar
+            </span>
+            <span>
+              <kbd>ESC</kbd> pausar
+            </span>
+          </div>
+          <span className="app__footer-brand">BRASIRU · DEFESA ORBITAL</span>
+        </footer>
+      </main>
+    </div>
+  )
+}
